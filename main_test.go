@@ -78,3 +78,45 @@ func TestInstallHooksPreservesSettings(t *testing.T) {
 		t.Fatalf("unexpected Codex rules: %s", rules)
 	}
 }
+
+func TestSnapshotAndUndo(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	project := t.TempDir()
+	file := project + "/notes.txt"
+	if err := os.WriteFile(file, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createSnapshot(project); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte("changed"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := restoreLatest(project); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "original" {
+		t.Fatalf("restored %q", got)
+	}
+}
+
+func TestClaudeFilePolicy(t *testing.T) {
+	old := activePolicy
+	activePolicy = defaultPolicyValue()
+	defer func() { activePolicy = old }()
+	home, _ := os.UserHomeDir()
+	if got, _ := decideFile("Read", home+"/.ssh/id_rsa"); got != Block {
+		t.Fatalf("SSH read got %s", got)
+	}
+	if got, _ := decideFile("Write", "notes.txt"); got != Allow {
+		t.Fatalf("project write got %s", got)
+	}
+	if got, _ := decideFile("Write", "../outside.txt"); got != Ask {
+		t.Fatalf("outside write got %s", got)
+	}
+}

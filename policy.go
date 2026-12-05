@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -136,4 +137,33 @@ func hasPattern(cmd string, patterns []string) bool {
 		}
 	}
 	return false
+}
+
+func writePolicy(path string, p Policy) error {
+	var b strings.Builder
+	sections := []struct {
+		name   string
+		values []string
+	}{{"read.allow", p.ReadAllow}, {"read.deny", p.ReadDeny}, {"write.allow", p.WriteAllow}, {"write.deny", p.WriteDeny}, {"write.ask", p.WriteAsk}, {"run.deny", p.RunDeny}, {"run.ask", p.RunAsk}, {"network.allow", p.NetworkAllow}, {"network.deny", p.NetworkDeny}}
+	current := ""
+	for _, s := range sections {
+		parts := strings.SplitN(s.name, ".", 2)
+		if parts[0] != current {
+			current = parts[0]
+			fmt.Fprintf(&b, "[%s]\n", current)
+		}
+		fmt.Fprintf(&b, "%s = [", parts[1])
+		for i, v := range s.values {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+			quoted, _ := json.Marshal(v)
+			b.Write(quoted)
+		}
+		b.WriteString("]\n")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(b.String()), 0600)
 }

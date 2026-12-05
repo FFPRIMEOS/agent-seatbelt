@@ -152,7 +152,15 @@ func main() {
 	case "edit":
 		editor()
 	case "undo":
-		fmt.Println("No snapshots available yet.")
+		wd, e := os.Getwd()
+		if e == nil {
+			e = restoreLatest(wd)
+		}
+		if e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		fmt.Println("Restored files from the latest snapshot.")
 	default:
 		usage()
 	}
@@ -165,16 +173,43 @@ func editor() {
 		return
 	}
 	defer ln.Close()
-	addr := ln.Addr().String()
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			_ = r.ParseForm()
-			d, why := decide(r.FormValue("cmd"))
-			fmt.Fprintf(w, "<p>%s - %s</p>", d, why)
+			if r.FormValue("action") == "save" {
+				activePolicy.RunDeny = nil
+				for _, key := range []string{"block_home_delete", "block_git_reset", "block_terraform", "block_secrets", "block_agent_bypass"} {
+					if r.FormValue(key) != "" {
+						switch key {
+						case "block_home_delete":
+							activePolicy.RunDeny = append(activePolicy.RunDeny, "rm -rf ~", "rm -rf /")
+						case "block_git_reset":
+							activePolicy.RunDeny = append(activePolicy.RunDeny, "git reset --hard", "git clean -fd", "git restore .")
+						case "block_terraform":
+							activePolicy.RunDeny = append(activePolicy.RunDeny, "terraform destroy")
+						case "block_secrets":
+							activePolicy.RunDeny = append(activePolicy.RunDeny, "DROP DATABASE", "curl * | sh")
+						case "block_agent_bypass":
+							activePolicy.RunDeny = append(activePolicy.RunDeny, "* --dangerously-skip-permissions", "* --yolo")
+						}
+					}
+				}
+				if err := writePolicy(filepath.Join(config(), "policy.toml"), activePolicy); err != nil {
+					http.Error(w, err.Error(), 500)
+					return
+				}
+			}
+			if r.FormValue("action") == "test" {
+				d, why := decide(r.FormValue("cmd"))
+				logDecision(r.FormValue("cmd"), d, why)
+				fmt.Fprintf(w, "<p><strong>%s</strong> — %s</p>", d, why)
+			}
 		}
-		fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><title>Agent Seatbelt</title><h1>Agent Seatbelt policy</h1><p>Policy file: ~/.config/seatbelt/policy.toml</p><form method="post"><input name="cmd" placeholder="Test a command"><button>Check</button></form><p>Core protections are enabled by default.</p>`)
+		fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent Seatbelt</title><h1>Agent Seatbelt</h1><form method="post"><input type="hidden" name="action" value="save"><h2>Protections</h2><label><input type="checkbox" name="block_home_delete" checked> Block recursive deletion of home or filesystem</label><br><label><input type="checkbox" name="block_git_reset" checked> Block destructive Git reset and clean</label><br><label><input type="checkbox" name="block_terraform" checked> Block Terraform destroy</label><br><label><input type="checkbox" name="block_secrets" checked> Block secret access and remote scripts</label><br><label><input type="checkbox" name="block_agent_bypass" checked> Block agent permission bypass flags</label><br><button>Save policy</button></form><hr><form method="post"><input type="hidden" name="action" value="test"><label>Test a command <input name="cmd" required></label><button>Check</button></form><p>Policy file: ~/.config/seatbelt/policy.toml</p>`)
 	})
-	go func() { _ = http.Serve(ln, nil) }()
+	addr := ln.Addr().String()
+	go func() { _ = http.Serve(ln, mux) }()
 	fmt.Println("Editor at http://" + addr)
 	_ = exec.Command("xdg-open", "http://"+addr).Start()
 	fmt.Println("Press Ctrl+C to stop.")

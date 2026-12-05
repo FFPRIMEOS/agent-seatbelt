@@ -56,7 +56,7 @@ func installHooks() error {
 			}
 		}
 	}
-	pre = append(pre, map[string]any{"matcher": "Bash", "hooks": []any{map[string]any{"type": "command", "command": fmt.Sprintf("%q hook claude", binary)}}})
+	pre = append(pre, map[string]any{"matcher": "Bash|Read|Write|Edit", "hooks": []any{map[string]any{"type": "command", "command": fmt.Sprintf("%q hook claude", binary)}}})
 	hooks["PreToolUse"] = pre
 	settings["hooks"] = hooks
 	if err = writeJSON(settingsPath, settings); err != nil {
@@ -123,10 +123,26 @@ func hook() {
 		os.Exit(2)
 	}
 	if input.ToolName != "Bash" {
+		path, _ := input.ToolInput["file_path"].(string)
+		d, reason := decideFile(input.ToolName, path)
+		if d == Block {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"decision": "block", "reason": reason})
+		} else if d == Ask {
+			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": reason}})
+		}
 		return
 	}
 	command, _ := input.ToolInput["command"].(string)
 	d, reason := decide(command)
+	if d != Block && shouldSnapshot(command) {
+		wd, err := os.Getwd()
+		if err == nil {
+			if _, err = createSnapshot(wd); err != nil {
+				_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"decision": "block", "reason": "could not create safety snapshot: " + err.Error()})
+				return
+			}
+		}
+	}
 	logDecision(command, d, reason)
 	switch d {
 	case Block:
@@ -134,4 +150,66 @@ func hook() {
 	case Ask:
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": reason}})
 	}
+}
+
+func decideFile(tool, path string) (Decision, string) {
+	if tool != "Read" && tool != "Write" && tool != "Edit" {
+		return Allow, "tool is not a file access"
+	}
+	home, _ := os.UserHomeDir()
+	cwd, _ := os.Getwd()
+	expanded := strings.Replace(path, "~", home, 1)
+	if !filepath.IsAbs(expanded) {
+		expanded = filepath.Join(cwd, expanded)
+	}
+	expanded, _ = filepath.Abs(expanded)
+	rel, err := filepath.Rel(cwd, expanded)
+	if err != nil {
+		rel = expanded
+	}
+	rel = filepath.ToSlash(rel)
+	inside := rel != ".." && !strings.HasPrefix(rel, "../") && !filepath.IsAbs(rel)
+	matches := func(pattern string) bool {
+		pattern = filepath.ToSlash(pattern)
+		if strings.HasPrefix(pattern, "~/") {
+			return globMatch(strings.Replace(pattern, "~", home, 1), expanded)
+		}
+		pattern = strings.TrimPrefix(pattern, "./")
+		if filepath.IsAbs(pattern) {
+			return globMatch(pattern, expanded)
+		}
+		return globMatch(pattern, rel)
+	}
+	if tool == "Read" {
+		for _, p := range activePolicy.ReadDeny {
+			if matches(p) {
+				return Block, "reading this path is denied by policy.toml"
+			}
+		}
+		return Allow, "file read is allowed by policy"
+	}
+	if !inside {
+		for _, p := range activePolicy.WriteAsk {
+			if matches(p) || strings.HasPrefix(rel, "../") {
+				return Ask, "writing outside the project needs approval"
+			}
+		}
+		return Block, "writes outside the project are denied by default"
+	}
+	allowed := false
+	for _, p := range activePolicy.WriteAllow {
+		if matches(p) {
+			allowed = true
+			break
+		}
+	}
+	if allowed {
+		return Allow, "project writes are allowed by policy"
+	}
+	for _, p := range activePolicy.WriteDeny {
+		if matches(p) {
+			return Block, "writing this path is denied by policy.toml"
+		}
+	}
+	return Ask, "write path is not explicitly allowed by policy"
 }

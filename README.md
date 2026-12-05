@@ -34,7 +34,7 @@ Policy lives outside repositories at `~/.config/seatbelt/policy.toml`. Audit rec
 | `cat .env` | BLOCK |
 | `DROP DATABASE prod` | BLOCK |
 
-`seatbelt check` reads run rules from `~/.config/seatbelt/policy.toml`. `seatbelt install` adds a Claude Code `PreToolUse` hook and Codex exec rules while preserving existing Claude settings. `seatbelt edit` currently provides a local command tester. Snapshot creation and restore are not implemented yet, so `seatbelt undo` is not available in this version. Read and write rules are retained in the policy file but the CLI checker currently enforces command rules and credential path checks.
+`seatbelt check` reads run rules from `~/.config/seatbelt/policy.toml`. `seatbelt install` adds a Claude Code `PreToolUse` hook for shell and file access, plus Codex exec rules, while preserving existing Claude settings. `seatbelt edit` serves a local page with protection toggles and a command tester. The Claude hook creates timestamped ZIP snapshots before recognized write and install commands. `seatbelt undo` restores files from the newest snapshot in the current project. Snapshots are limited to 100 MiB and skip `.git`, `node_modules`, `vendor`, and toolchain directories.
 
 ## Build
 
