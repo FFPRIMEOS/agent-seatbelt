@@ -310,6 +310,20 @@ func main() {
 		fmt.Println("Installed Claude Code and Codex protections.")
 	case "hook":
 		hook()
+	case "run":
+		args := os.Args[2:]
+		if len(args) > 0 && args[0] == "--" {
+			args = args[1:]
+		}
+		if err := sandboxRun(args); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "__sandbox-child":
+		if err := sandboxChild(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "edit":
 		editor()
 	case "undo":
@@ -326,7 +340,7 @@ func main() {
 		usage()
 	}
 }
-func usage() { fmt.Println("seatbelt <init|check|install|log|edit|undo>") }
+func usage() { fmt.Println("seatbelt <init|check|install|log|edit|undo|run>") }
 func editor() {
 	ln, e := net.Listen("tcp", "127.0.0.1:0")
 	if e != nil {

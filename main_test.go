@@ -186,3 +186,15 @@ func TestFilesystemCommandsOutsideProjectAsk(t *testing.T) {
 		t.Fatalf("project touch got %s", got)
 	}
 }
+
+func TestSandboxEnvironmentDropsCredentialVariables(t *testing.T) {
+	t.Setenv("ANTHROPIC_API_KEY", "secret-test-value")
+	t.Setenv("OPENAI_API_KEY", "secret-test-value")
+	env := strings.Join(sandboxEnvironment(), "\n")
+	if strings.Contains(env, "secret-test-value") {
+		t.Fatal("sandbox environment leaked API credentials")
+	}
+	if !strings.Contains(env, "PATH=") {
+		t.Fatal("sandbox environment omitted PATH")
+	}
+}
