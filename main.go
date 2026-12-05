@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -417,9 +418,17 @@ func editor() {
 	addr := ln.Addr().String()
 	go func() { _ = http.Serve(ln, mux) }()
 	fmt.Println("Editor at http://" + addr)
-	_ = exec.Command("xdg-open", "http://"+addr).Start()
+	openEditorBrowser("http://" + addr)
 	fmt.Println("Press Ctrl+C to stop.")
 	select {}
+}
+
+func openEditorBrowser(address string) {
+	command := "xdg-open"
+	if runtime.GOOS == "darwin" {
+		command = "open"
+	}
+	_ = exec.Command(command, address).Start()
 }
 
 func hasString(values []string, target string) bool {
