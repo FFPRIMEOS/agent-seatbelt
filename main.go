@@ -71,9 +71,6 @@ func decide(c string) (Decision, string) {
 	if d, reason, checked := networkDecision(compact); checked && d != Allow {
 		return d, reason
 	}
-	if hasPattern(compact, activePolicy.RunDeny) {
-		return Block, "command matches a blocked rule in policy.toml"
-	}
 	if strings.Contains(compact, "~/.ssh") || strings.Contains(compact, "~/.aws") || strings.Contains(compact, "~/.azure") || strings.Contains(compact, "~/.kube") || strings.Contains(compact, ".env") || strings.Contains(compact, ".pem") {
 		return Block, "command accesses a protected credential or secret file"
 	}
@@ -92,6 +89,9 @@ func decide(c string) (Decision, string) {
 				}
 			}
 		}
+	}
+	if hasPattern(compact, activePolicy.RunDeny) {
+		return Block, "command matches a blocked rule in policy.toml"
 	}
 	if hasPattern(compact, activePolicy.RunAsk) {
 		if strings.Contains(compact, "git push") && strings.Contains(compact, "--force") {

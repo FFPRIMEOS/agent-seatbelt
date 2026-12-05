@@ -5,16 +5,12 @@ Agent Seatbelt is an offline, stdlib-only Go CLI prototype for checking risky co
 ## Quickstart
 
 ```sh
-# Download a prebuilt release or build from source with Go
-# https://github.com/FFPRIMEOS/agent-seatbelt/releases
-go build -o seatbelt .
-# Install the native agent protections
-./seatbelt install
-./seatbelt init
-./seatbelt check "rm -rf ~/"
-# BLOCK - would delete the home folder
-./seatbelt check "npm test"
-# ALLOW - command is allowed by the local default policy
+arch=$(uname -m); case "$arch" in x86_64) arch=amd64 ;; aarch64|arm64) arch=arm64 ;; esac
+os=$(uname -s | tr '[:upper:]' '[:lower:]')
+curl -fsSL "https://github.com/FFPRIMEOS/agent-seatbelt/releases/latest/download/seatbelt-$os-$arch" -o seatbelt
+chmod +x seatbelt && sudo install seatbelt /usr/local/bin/seatbelt
+seatbelt init && seatbelt install
+seatbelt check "rm -rf ~/"  # BLOCK - recursive deletion includes the protected home folder
 ```
 
 Policy lives outside repositories at `~/.config/seatbelt/policy.toml`. Audit records append to `~/.local/share/seatbelt/audit.jsonl`. No telemetry, account, server, Docker, or network dependency.
@@ -39,7 +35,7 @@ Policy lives outside repositories at `~/.config/seatbelt/policy.toml`. Audit rec
 
 ## Process sandbox
 
-`seatbelt run -- <command>` runs the process tree in a network-isolated sandbox and routes HTTP/HTTPS through a short-lived local broker. The broker enforces `network.allow` and `network.deny` by hostname. Direct TCP, UDP, and DNS access from the sandbox is unavailable. Linux uses `bwrap` user and network namespaces. macOS uses `sandbox-exec` with a loopback-only proxy rule. The broker has no persistent service or cloud component.
+`seatbelt run -- <command>` runs the process tree in a network-isolated sandbox and routes HTTP/HTTPS through a short-lived local broker. The broker enforces `network.allow` and `network.deny` by hostname. Direct TCP, UDP, and DNS access from the sandbox is unavailable. Linux uses `bwrap` user and network namespaces (install `bubblewrap` with your OS package manager). macOS uses `sandbox-exec` with a loopback-only proxy rule. The broker has no persistent service or cloud component.
 
 The project directory is writable; `.git` is read-only to protect repository history. The host home directory and temporary files are isolated, and common secret files inside the project (`.env*`, `.pem`, SSH/AWS/Azure/Kubernetes credential directories) are hidden. For online model access, the sandbox forwards common provider API key variables to that isolated process and restricts outbound hosts through the broker. OAuth credentials stored in host configuration directories are not mounted, so use API key authentication. Linux requires `bwrap`. macOS `sandbox-exec` behavior depends on the system version and has not been runtime-tested here. Commands that need a host outside the allowlist are blocked. `seatbelt check` and the agent hooks continue to work without the process sandbox.
 
