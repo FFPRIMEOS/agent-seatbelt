@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -51,19 +53,81 @@ func sandboxRun(args []string) error {
 	if err := authorizeRun(args); err != nil {
 		return err
 	}
-	if !landlockAvailable() {
-		return sandboxRunBubblewrap(args)
+	broker, err := startNetworkBroker()
+	if err != nil {
+		return err
+	}
+	defer broker.close()
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
 	}
 	exe, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	child := exec.Command(exe, append([]string{"__sandbox-child"}, args...)...)
-	child.Stdin = os.Stdin
-	child.Stdout = os.Stdout
-	child.Stderr = os.Stderr
-	child.Env = sandboxEnvironment()
-	return child.Run()
+	resolved, err := exec.LookPath(args[0])
+	if err != nil {
+		return err
+	}
+	args = append([]string{resolved}, args[1:]...)
+	socketInSandbox := "/tmp/seatbelt-proxy/proxy.sock"
+	wrapped := []string{"--die-with-parent", "--new-session", "--unshare-net", "--unshare-pid", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--tmpfs", home, "--tmpfs", "/tmp", "--dir", "/tmp/seatbelt-proxy", "--bind", broker.path, socketInSandbox}
+	mounted := map[string]bool{}
+	for _, dir := range sandboxExecutableDirs(args[0]) {
+		if rel, e := filepath.Rel(home, dir); e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			wrapped = appendHomeReadOnlyMount(wrapped, home, dir, mounted)
+		}
+	}
+	wrapped = append(wrapped, "--bind", cwd, cwd)
+	if gitDir := filepath.Join(cwd, ".git"); func() bool { info, e := os.Stat(gitDir); return e == nil && info.IsDir() }() {
+		wrapped = append(wrapped, "--ro-bind", gitDir, gitDir)
+	}
+	secretFiles, secretDirs, err := deniedProjectPaths(cwd, activePolicy.ReadDeny)
+	if err != nil {
+		return err
+	}
+	for _, dir := range secretDirs {
+		wrapped = append(wrapped, "--tmpfs", dir)
+	}
+	for _, file := range secretFiles {
+		wrapped = append(wrapped, "--ro-bind", "/dev/null", file)
+	}
+	wrapped = append(wrapped, "--chdir", cwd, "--", exe, "__sandbox-proxy-child", socketInSandbox, "--")
+	wrapped = append(wrapped, args...)
+	cmd := exec.Command("bwrap", wrapped...)
+	cmd.Stdin = os.Stdin
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	cmd.Env = sandboxOnlineEnvironment()
+	return cmd.Run()
+}
+
+func appendHomeReadOnlyMount(options []string, home, path string, mounted map[string]bool) []string {
+	path, err := filepath.Abs(path)
+	if err != nil || mounted[path] {
+		return options
+	}
+	relative, err := filepath.Rel(home, path)
+	if err != nil || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return options
+	}
+	parts := strings.Split(filepath.Clean(relative), string(filepath.Separator))
+	current := home
+	for _, part := range parts[:len(parts)-1] {
+		current = filepath.Join(current, part)
+		if !mounted[current] {
+			options = append(options, "--dir", current)
+			mounted[current] = true
+		}
+	}
+	options = append(options, "--dir", path, "--ro-bind", path, path)
+	mounted[path] = true
+	return options
 }
 
 type seccompFilter struct {

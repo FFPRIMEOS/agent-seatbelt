@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -46,4 +48,145 @@ func sandboxEnvironment() []string {
 		}
 	}
 	return append(result, "TMPDIR=/tmp")
+}
+
+func sandboxOnlineEnvironment() []string {
+	env := sandboxEnvironment()
+	allowed := map[string]bool{"ANTHROPIC_API_KEY": true, "OPENAI_API_KEY": true, "CODEX_API_KEY": true, "GEMINI_API_KEY": true, "OPENROUTER_API_KEY": true, "ANTHROPIC_BASE_URL": true, "OPENAI_BASE_URL": true}
+	for _, entry := range os.Environ() {
+		key, _, ok := strings.Cut(entry, "=")
+		if ok && allowed[key] {
+			env = append(env, entry)
+		}
+	}
+	return env
+}
+
+func proxyEnvironment(env []string, proxyURL string) []string {
+	return append(env, "HTTP_PROXY="+proxyURL, "HTTPS_PROXY="+proxyURL, "ALL_PROXY="+proxyURL, "http_proxy="+proxyURL, "https_proxy="+proxyURL, "all_proxy="+proxyURL, "NO_PROXY=localhost,127.0.0.1", "no_proxy=localhost,127.0.0.1")
+}
+
+func sandboxExecutableDirs(command string) []string {
+	seen := map[string]bool{}
+	var dirs []string
+	add := func(path string) {
+		if !filepath.IsAbs(path) {
+			return
+		}
+		resolved, err := filepath.EvalSymlinks(path)
+		if err == nil {
+			path = resolved
+		}
+		absolute, err := filepath.Abs(path)
+		if err != nil {
+			return
+		}
+		info, err := os.Stat(absolute)
+		if err != nil {
+			return
+		}
+		if !info.IsDir() {
+			absolute = filepath.Dir(absolute)
+		}
+		if !seen[absolute] {
+			seen[absolute] = true
+			dirs = append(dirs, absolute)
+		}
+	}
+	for _, dir := range filepath.SplitList(os.Getenv("PATH")) {
+		add(dir)
+	}
+	if executable, err := exec.LookPath(command); err == nil {
+		add(executable)
+	}
+	return dirs
+}
+func setEnvironment(env []string, key, value string) []string {
+	prefix := key + "="
+	out := make([]string, 0, len(env)+1)
+	for _, entry := range env {
+		if !strings.HasPrefix(entry, prefix) {
+			out = append(out, entry)
+		}
+	}
+	return append(out, prefix+value)
+}
+
+func deniedProjectPaths(root string, patterns []string) ([]string, []string, error) {
+	var files, dirs []string
+	err := filepath.WalkDir(root, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path == root {
+			return nil
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		if entry.Type()&os.ModeSymlink != 0 {
+			return nil
+		}
+		if entry.IsDir() {
+			switch entry.Name() {
+			case ".git", "node_modules", "vendor", ".toolchain":
+				return filepath.SkipDir
+			}
+			if sensitiveDirectory(entry.Name()) {
+				dirs = append(dirs, path)
+				return filepath.SkipDir
+			}
+		}
+		if !entry.IsDir() && sensitiveFile(entry.Name()) {
+			files = append(files, path)
+			return nil
+		}
+		for _, pattern := range patterns {
+			pattern = strings.TrimPrefix(filepath.ToSlash(pattern), "./")
+			if strings.HasPrefix(pattern, "~/") {
+				continue
+			}
+			if policyPathMatch(pattern, rel) {
+				if entry.IsDir() {
+					dirs = append(dirs, path)
+					return filepath.SkipDir
+				}
+				files = append(files, path)
+				break
+			}
+		}
+		return nil
+	})
+	return files, dirs, err
+}
+func sensitiveDirectory(name string) bool {
+	switch strings.ToLower(name) {
+	case ".ssh", ".aws", ".azure", ".kube":
+		return true
+	}
+	return false
+}
+func sensitiveFile(name string) bool {
+	base := strings.ToLower(name)
+	if strings.HasPrefix(base, ".env") || strings.HasSuffix(base, ".pem") || base == "id_rsa" || strings.HasPrefix(base, "id_rsa_") || base == "id_ed25519" || base == "credentials.json" {
+		return true
+	}
+	return false
+}
+func policyPathMatch(pattern, path string) bool {
+	pattern = filepath.ToSlash(pattern)
+	path = filepath.ToSlash(path)
+	if strings.Contains(pattern, "**/") {
+		pattern = strings.ReplaceAll(pattern, "**/", "")
+	}
+	if globMatch(pattern, path) {
+		return true
+	}
+	if !strings.Contains(pattern, "/") {
+		matched, _ := filepath.Match(pattern, filepath.Base(path))
+		return matched
+	}
+	return false
 }

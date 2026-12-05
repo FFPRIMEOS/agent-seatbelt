@@ -17,7 +17,7 @@ func defaultPolicyValue() Policy {
 		ReadAllow: []string{"./**"}, ReadDeny: []string{"~/.ssh/**", "~/.aws/**", "*.env", ".env*", "*.pem", "~/.config/**", "~/.azure/**", "~/.kube/**"},
 		WriteAllow: []string{"./**"}, WriteDeny: []string{"~/**", "/**"}, WriteAsk: []string{"../**"},
 		RunDeny: []string{"rm -rf ~", "rm -rf /", "git reset --hard", "git clean -fd", "git restore .", "terraform destroy", "DROP DATABASE", "curl * | sh", "* --dangerously-skip-permissions", "* --yolo", "claude --dangerously-skip-permissions", "codex --yolo", "opencode --yolo"},
-		RunAsk:  []string{"git push --force", "npm install *", "pip install *"}, NetworkAllow: []string{"github.com", "registry.npmjs.org"}, NetworkDeny: []string{"*"},
+		RunAsk:  []string{"git push --force", "npm install *", "pip install *"}, NetworkAllow: []string{"github.com", "registry.npmjs.org", "api.anthropic.com", "claude.ai", "api.openai.com", "auth.openai.com", "chatgpt.com", "api.githubcopilot.com", "console.anthropic.com", "pypi.org", "files.pythonhosted.org"}, NetworkDeny: []string{"*"},
 	}
 }
 

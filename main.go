@@ -324,6 +324,24 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+	case "__sandbox-probe":
+		if len(os.Args) < 3 {
+			fmt.Fprintln(os.Stderr, "missing proxy endpoint")
+			os.Exit(2)
+		}
+		if err := verifySandboxNetwork(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	case "__sandbox-proxy-child":
+		args := os.Args[3:]
+		if len(args) > 0 && args[0] == "--" {
+			args = args[1:]
+		}
+		if err := proxyRelayAndRun(os.Args[2], args); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 	case "edit":
 		editor()
 	case "undo":
@@ -424,6 +442,6 @@ ask = ["../**"]
 deny = ["rm -rf ~", "rm -rf /", "git reset --hard", "git clean -fd", "git restore .", "terraform destroy", "DROP DATABASE", "curl * | sh", "* --dangerously-skip-permissions", "* --yolo", "claude --dangerously-skip-permissions", "codex --yolo", "opencode --yolo"]
 ask = ["git push --force", "npm install *", "pip install *"]
 [network]
-allow = ["github.com", "registry.npmjs.org"]
+allow = ["github.com", "registry.npmjs.org", "api.anthropic.com", "claude.ai", "api.openai.com", "auth.openai.com", "chatgpt.com", "api.githubcopilot.com", "console.anthropic.com", "pypi.org", "files.pythonhosted.org"]
 deny = ["*"]
 `

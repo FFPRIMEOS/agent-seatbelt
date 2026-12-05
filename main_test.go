@@ -198,3 +198,11 @@ func TestSandboxEnvironmentDropsCredentialVariables(t *testing.T) {
 		t.Fatal("sandbox environment omitted PATH")
 	}
 }
+
+func TestProxyRejectsPrivateAddresses(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "10.0.0.2", "169.254.169.254", "::1"} {
+		if err := validatePublicHost(host); err == nil {
+			t.Errorf("private host %q was accepted", host)
+		}
+	}
+}
