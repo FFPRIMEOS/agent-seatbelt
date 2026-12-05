@@ -164,3 +164,25 @@ func TestPolicyRoundTrip(t *testing.T) {
 		t.Fatalf("policy values changed: %#v", loaded.RunAsk)
 	}
 }
+
+func TestShellCannotRewritePolicyOrWriteOutside(t *testing.T) {
+	cases := []struct {
+		cmd  string
+		want Decision
+	}{{"echo malicious > ~/.config/seatbelt/policy.toml", Block}, {"echo data > /tmp/agent-output", Ask}, {"echo data > ./notes.txt", Allow}}
+	for _, test := range cases {
+		got, _ := decide(test.cmd)
+		if got != test.want {
+			t.Errorf("%q got %s want %s", test.cmd, got, test.want)
+		}
+	}
+}
+
+func TestFilesystemCommandsOutsideProjectAsk(t *testing.T) {
+	if got, _ := decide("touch /tmp/agent-file"); got != Ask {
+		t.Fatalf("outside touch got %s", got)
+	}
+	if got, _ := decide("touch notes.txt"); got != Allow {
+		t.Fatalf("project touch got %s", got)
+	}
+}

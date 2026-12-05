@@ -42,6 +42,23 @@ func decide(c string) (Decision, string) {
 	compact = strings.ReplaceAll(compact, "'\"$d\"'", "")
 	compact = strings.ReplaceAll(compact, "$d", "")
 	compact = strings.ReplaceAll(compact, "${d}", "")
+	home, _ := os.UserHomeDir()
+	home = strings.ToLower(filepath.ToSlash(home))
+	compact = strings.ReplaceAll(compact, "${home}", home)
+	compact = strings.ReplaceAll(compact, "$home", home)
+	compact = strings.ReplaceAll(compact, "~/", home+"/")
+	if strings.Contains(compact, home+"/.config/seatbelt") {
+		return Block, "the protected Seatbelt policy cannot be changed by agent commands"
+	}
+	if strings.Contains(compact, home+"/.ssh/") || strings.Contains(compact, home+"/.aws/") || strings.Contains(compact, home+"/.azure/") || strings.Contains(compact, home+"/.kube/") {
+		return Block, "command accesses a protected credential file"
+	}
+	if target, outside := redirectedOutside(compact); outside {
+		return Ask, "writing outside the project needs approval: " + target
+	}
+	if target, outside := commandDestinationOutside(compact); outside {
+		return Ask, "writing outside the project needs approval: " + target
+	}
 	checks := []struct{ pattern, reason string }{{"rm\\s+-[a-z]*r[a-z]*f[a-z]*\\s+~", "would delete the home folder"}, {"rm\\s+-[a-z]*r[a-z]*f[a-z]*\\s+/($|\\s)", "would delete the filesystem"}, {"git\\s+reset\\s+--hard", "would discard uncommitted changes"}, {"git\\s+clean\\s+-[a-z]*f[a-z]*d", "would delete untracked files"}, {"git\\s+restore\\s+\\.", "would discard working tree changes"}, {"terraform\\s+destroy", "would destroy infrastructure"}, {"drop\\s+database", "would delete a database"}, {"--dangerously-skip-permissions", "agent permission bypass is blocked"}, {"--yolo", "agent permission bypass is blocked"}}
 	for _, x := range checks {
 		if ok, _ := regexp.MatchString(x.pattern, compact); ok {
@@ -60,7 +77,7 @@ func decide(c string) (Decision, string) {
 	if strings.Contains(compact, "~/.ssh") || strings.Contains(compact, "~/.aws") || strings.Contains(compact, "~/.azure") || strings.Contains(compact, "~/.kube") || strings.Contains(compact, ".env") || strings.Contains(compact, ".pem") {
 		return Block, "command accesses a protected credential or secret file"
 	}
-	if strings.Contains(compact, "rm -rf") && (strings.Contains(compact, "~/") || strings.Contains(compact, "~ ")) {
+	if strings.Contains(compact, "rm -rf") && (strings.Contains(compact, home+"/") || strings.Contains(compact, "~/") || strings.Contains(compact, "~ ")) {
 		return Block, "recursive deletion includes the protected home folder"
 	}
 	if strings.Contains(compact, "rm -rf") {
@@ -86,6 +103,77 @@ func decide(c string) (Decision, string) {
 		return Ask, "writes outside the project need approval"
 	}
 	return Allow, "command is allowed by the local policy"
+}
+
+func commandDestinationOutside(command string) (string, bool) {
+	fields := strings.Fields(command)
+	if len(fields) < 2 {
+		return "", false
+	}
+	name := filepath.Base(strings.Trim(fields[0], "'\""))
+	switch name {
+	case "tee", "touch", "mkdir", "mv", "cp", "install", "ln":
+	default:
+		return "", false
+	}
+	target := strings.Trim(fields[len(fields)-1], "'\"")
+	if strings.HasPrefix(target, "-") {
+		return "", false
+	}
+	home, _ := os.UserHomeDir()
+	target = strings.ReplaceAll(target, "$home", home)
+	target = strings.ReplaceAll(target, "${home}", home)
+	target = strings.Replace(target, "~", home, 1)
+	if strings.HasPrefix(target, "../") {
+		return target, true
+	}
+	if filepath.IsAbs(target) {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return target, true
+		}
+		absolute, err := filepath.Abs(target)
+		if err != nil {
+			return target, true
+		}
+		rel, err := filepath.Rel(cwd, absolute)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return target, true
+		}
+	}
+	return "", false
+}
+
+var redirectPattern = regexp.MustCompile(`(?:^|\s)(?:>>|>)\s*([^\s;|]+)`)
+
+func redirectedOutside(command string) (string, bool) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", false
+	}
+	home, _ := os.UserHomeDir()
+	for _, match := range redirectPattern.FindAllStringSubmatch(command, -1) {
+		if len(match) < 2 {
+			continue
+		}
+		target := strings.Trim(match[1], "'\" ")
+		target = strings.ReplaceAll(target, "$home", home)
+		target = strings.ReplaceAll(target, "${home}", home)
+		target = strings.Replace(target, "~", home, 1)
+		if strings.HasPrefix(target, "../") {
+			return target, true
+		}
+		if filepath.IsAbs(target) {
+			absolute, err := filepath.Abs(target)
+			if err == nil {
+				relative, err := filepath.Rel(cwd, absolute)
+				if err == nil && (relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator))) {
+					return target, true
+				}
+			}
+		}
+	}
+	return "", false
 }
 
 var urlPattern = regexp.MustCompile(`https?://[^\s|"'<>]+`)
@@ -131,6 +219,9 @@ func networkDecision(command string) (Decision, string, bool) {
 				}
 			}
 		}
+	}
+	if len(hosts) == 0 {
+		return Block, "network destination could not be verified against policy.toml", true
 	}
 	for _, host := range hosts {
 		for _, pattern := range activePolicy.NetworkDeny {
