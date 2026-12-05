@@ -125,6 +125,15 @@ func hook() {
 	if input.ToolName != "Bash" {
 		path, _ := input.ToolInput["file_path"].(string)
 		d, reason := decideFile(input.ToolName, path)
+		logDecision(input.ToolName+" "+path, d, reason)
+		if d == Allow && (input.ToolName == "Write" || input.ToolName == "Edit") {
+			if wd, err := os.Getwd(); err == nil {
+				if _, err = createSnapshot(wd); err != nil {
+					_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"decision": "block", "reason": "could not create safety snapshot: " + err.Error()})
+					return
+				}
+			}
+		}
 		if d == Block {
 			_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"decision": "block", "reason": reason})
 		} else if d == Ask {
@@ -174,7 +183,12 @@ func decideFile(tool, path string) (Decision, string) {
 		if strings.HasPrefix(pattern, "~/") {
 			return globMatch(strings.Replace(pattern, "~", home, 1), expanded)
 		}
-		pattern = strings.TrimPrefix(pattern, "./")
+		if strings.HasPrefix(pattern, "./") {
+			if !inside {
+				return false
+			}
+			pattern = strings.TrimPrefix(pattern, "./")
+		}
 		if filepath.IsAbs(pattern) {
 			return globMatch(pattern, expanded)
 		}
@@ -186,7 +200,12 @@ func decideFile(tool, path string) (Decision, string) {
 				return Block, "reading this path is denied by policy.toml"
 			}
 		}
-		return Allow, "file read is allowed by policy"
+		for _, p := range activePolicy.ReadAllow {
+			if matches(p) {
+				return Allow, "file read is allowed by policy.toml"
+			}
+		}
+		return Block, "reading paths outside the allowed policy is blocked"
 	}
 	if !inside {
 		for _, p := range activePolicy.WriteAsk {

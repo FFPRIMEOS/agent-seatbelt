@@ -136,3 +136,31 @@ func TestNetworkPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestReadAllowDefaultsToProject(t *testing.T) {
+	old := activePolicy
+	activePolicy = defaultPolicyValue()
+	defer func() { activePolicy = old }()
+	if got, _ := decideFile("Read", "README.md"); got != Allow {
+		t.Fatalf("project read got %s", got)
+	}
+	if got, _ := decideFile("Read", "../private.txt"); got != Block {
+		t.Fatalf("outside read got %s", got)
+	}
+}
+
+func TestPolicyRoundTrip(t *testing.T) {
+	path := t.TempDir() + "/policy.toml"
+	original := defaultPolicyValue()
+	original.RunAsk = append(original.RunAsk, "tool install *")
+	if err := writePolicy(path, original); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := readPolicy(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(original.RunAsk, "|") != strings.Join(loaded.RunAsk, "|") {
+		t.Fatalf("policy values changed: %#v", loaded.RunAsk)
+	}
+}

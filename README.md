@@ -5,7 +5,8 @@ Agent Seatbelt is an offline, stdlib-only Go CLI prototype for checking risky co
 ## Quickstart
 
 ```sh
-# Build from source with Go
+# Download a prebuilt release or build from source with Go
+# https://github.com/FFPRIMEOS/agent-seatbelt/releases
 go build -o seatbelt .
 # Install the native agent protections
 ./seatbelt install

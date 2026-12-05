@@ -133,6 +133,12 @@ func networkDecision(command string) (Decision, string, bool) {
 		}
 	}
 	for _, host := range hosts {
+		for _, pattern := range activePolicy.NetworkDeny {
+			pattern = strings.ToLower(pattern)
+			if pattern != "*" && (globMatch(pattern, host) || host == pattern || strings.HasSuffix(host, "."+pattern)) {
+				return Block, "network host " + host + " is denied by policy.toml", true
+			}
+		}
 		allowed := false
 		for _, pattern := range activePolicy.NetworkAllow {
 			pattern = strings.ToLower(pattern)
@@ -242,7 +248,14 @@ func editor() {
 		if r.Method == "POST" {
 			_ = r.ParseForm()
 			if r.FormValue("action") == "save" {
-				activePolicy.RunDeny = nil
+				managed := map[string]bool{"rm -rf ~": true, "rm -rf /": true, "git reset --hard": true, "git clean -fd": true, "git restore .": true, "terraform destroy": true, "DROP DATABASE": true, "curl * | sh": true, "* --dangerously-skip-permissions": true, "* --yolo": true, "claude --dangerously-skip-permissions": true, "codex --yolo": true, "opencode --yolo": true}
+				preserved := []string{}
+				for _, rule := range activePolicy.RunDeny {
+					if !managed[rule] {
+						preserved = append(preserved, rule)
+					}
+				}
+				activePolicy.RunDeny = preserved
 				for _, key := range []string{"block_home_delete", "block_git_reset", "block_terraform", "block_secrets", "block_agent_bypass"} {
 					if r.FormValue(key) != "" {
 						switch key {
@@ -270,7 +283,13 @@ func editor() {
 				fmt.Fprintf(w, "<p><strong>%s</strong> — %s</p>", d, why)
 			}
 		}
-		fmt.Fprint(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent Seatbelt</title><h1>Agent Seatbelt</h1><form method="post"><input type="hidden" name="action" value="save"><h2>Protections</h2><label><input type="checkbox" name="block_home_delete" checked> Block recursive deletion of home or filesystem</label><br><label><input type="checkbox" name="block_git_reset" checked> Block destructive Git reset and clean</label><br><label><input type="checkbox" name="block_terraform" checked> Block Terraform destroy</label><br><label><input type="checkbox" name="block_secrets" checked> Block secret access and remote scripts</label><br><label><input type="checkbox" name="block_agent_bypass" checked> Block agent permission bypass flags</label><br><button>Save policy</button></form><hr><form method="post"><input type="hidden" name="action" value="test"><label>Test a command <input name="cmd" required></label><button>Check</button></form><p>Policy file: ~/.config/seatbelt/policy.toml</p>`)
+		checked := func(enabled bool) string {
+			if enabled {
+				return " checked"
+			}
+			return ""
+		}
+		fmt.Fprintf(w, `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Agent Seatbelt</title><h1>Agent Seatbelt</h1><form method="post"><input type="hidden" name="action" value="save"><h2>Protections</h2><label><input type="checkbox" name="block_home_delete"%s> Block recursive deletion of home or filesystem</label><br><label><input type="checkbox" name="block_git_reset"%s> Block destructive Git reset and clean</label><br><label><input type="checkbox" name="block_terraform"%s> Block Terraform destroy</label><br><label><input type="checkbox" name="block_secrets"%s> Block secret access and remote scripts</label><br><label><input type="checkbox" name="block_agent_bypass"%s> Block agent permission bypass flags</label><br><button>Save policy</button></form><hr><form method="post"><input type="hidden" name="action" value="test"><label>Test a command <input name="cmd" required></label><button>Check</button></form><p>Policy file: ~/.config/seatbelt/policy.toml</p>`, checked(hasString(activePolicy.RunDeny, "rm -rf ~")), checked(hasString(activePolicy.RunDeny, "git reset --hard")), checked(hasString(activePolicy.RunDeny, "terraform destroy")), checked(hasString(activePolicy.RunDeny, "DROP DATABASE")), checked(hasString(activePolicy.RunDeny, "* --dangerously-skip-permissions")))
 	})
 	addr := ln.Addr().String()
 	go func() { _ = http.Serve(ln, mux) }()
@@ -278,6 +297,15 @@ func editor() {
 	_ = exec.Command("xdg-open", "http://"+addr).Start()
 	fmt.Println("Press Ctrl+C to stop.")
 	select {}
+}
+
+func hasString(values []string, target string) bool {
+	for _, value := range values {
+		if value == target {
+			return true
+		}
+	}
+	return false
 }
 
 const defaultPolicy = `[read]
