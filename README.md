@@ -5,8 +5,10 @@ Agent Seatbelt is an offline, stdlib-only Go CLI prototype for checking risky co
 ## Quickstart
 
 ```sh
-# Install a release from GitHub Releases, or build from source with Go
- go build -o seatbelt .
+# Build from source with Go
+go build -o seatbelt .
+# Install the native agent protections
+./seatbelt install
 ./seatbelt init
 ./seatbelt check "rm -rf ~/"
 # BLOCK - would delete the home folder
@@ -32,7 +34,7 @@ Policy lives outside repositories at `~/.config/seatbelt/policy.toml`. Audit rec
 | `cat .env` | BLOCK |
 | `DROP DATABASE prod` | BLOCK |
 
-`seatbelt install`, `seatbelt edit`, and `seatbelt undo` are prototype placeholders and do not yet install hooks, save snapshots, or edit policy values. The current checker uses built-in safeguards and does not parse custom TOML policies yet.
+`seatbelt check` reads run rules from `~/.config/seatbelt/policy.toml`. `seatbelt install` adds a Claude Code `PreToolUse` hook and Codex exec rules while preserving existing Claude settings. `seatbelt edit` currently provides a local command tester. Snapshot creation and restore are not implemented yet, so `seatbelt undo` is not available in this version. Read and write rules are retained in the policy file but the CLI checker currently enforces command rules and credential path checks.
 
 ## Build
 

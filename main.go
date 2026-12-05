@@ -142,7 +142,13 @@ func main() {
 			fmt.Println(s.Text())
 		}
 	case "install":
-		fmt.Println("Native agent hooks are not yet supported by this prototype.")
+		if err := installHooks(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Println("Installed Claude Code and Codex protections.")
+	case "hook":
+		hook()
 	case "edit":
 		editor()
 	case "undo":
