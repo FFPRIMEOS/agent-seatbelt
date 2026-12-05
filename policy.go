@@ -14,7 +14,7 @@ type Policy struct{ ReadAllow, ReadDeny, WriteAllow, WriteDeny, WriteAsk, RunDen
 
 func defaultPolicyValue() Policy {
 	return Policy{
-		ReadAllow: []string{"./**"}, ReadDeny: []string{"~/.ssh/**", "~/.aws/**", "*.env", "*.pem", "~/.config/**", "~/.azure/**", "~/.kube/**"},
+		ReadAllow: []string{"./**"}, ReadDeny: []string{"~/.ssh/**", "~/.aws/**", "*.env", ".env*", "*.pem", "~/.config/**", "~/.azure/**", "~/.kube/**"},
 		WriteAllow: []string{"./**"}, WriteDeny: []string{"~/**", "/**"}, WriteAsk: []string{"../**"},
 		RunDeny: []string{"rm -rf ~", "rm -rf /", "git reset --hard", "git clean -fd", "git restore .", "terraform destroy", "DROP DATABASE", "curl * | sh", "* --dangerously-skip-permissions", "* --yolo", "claude --dangerously-skip-permissions", "codex --yolo", "opencode --yolo"},
 		RunAsk:  []string{"git push --force", "npm install *", "pip install *"}, NetworkAllow: []string{"github.com", "registry.npmjs.org"}, NetworkDeny: []string{"*"},

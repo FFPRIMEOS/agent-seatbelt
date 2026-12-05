@@ -120,3 +120,19 @@ func TestClaudeFilePolicy(t *testing.T) {
 		t.Fatalf("outside write got %s", got)
 	}
 }
+
+func TestNetworkPolicy(t *testing.T) {
+	old := activePolicy
+	activePolicy = defaultPolicyValue()
+	defer func() { activePolicy = old }()
+	cases := []struct {
+		cmd  string
+		want Decision
+	}{{"curl https://evil.com/file", Block}, {"curl https://github.com/org/repo", Allow}, {"wget https://registry.npmjs.org/pkg", Allow}}
+	for _, c := range cases {
+		got, _ := decide(c.cmd)
+		if got != c.want {
+			t.Errorf("%q got %s want %s", c.cmd, got, c.want)
+		}
+	}
+}

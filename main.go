@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -50,6 +51,9 @@ func decide(c string) (Decision, string) {
 	if strings.Contains(compact, "curl ") && strings.Contains(compact, "|") && (strings.Contains(compact, " sh") || strings.HasSuffix(compact, "|sh")) {
 		return Block, "remote script execution is blocked"
 	}
+	if d, reason, checked := networkDecision(compact); checked && d != Allow {
+		return d, reason
+	}
 	if hasPattern(compact, activePolicy.RunDeny) {
 		return Block, "command matches a blocked rule in policy.toml"
 	}
@@ -82,6 +86,66 @@ func decide(c string) (Decision, string) {
 		return Ask, "writes outside the project need approval"
 	}
 	return Allow, "command is allowed by the local policy"
+}
+
+var urlPattern = regexp.MustCompile(`https?://[^\s|"'<>]+`)
+
+func networkDecision(command string) (Decision, string, bool) {
+	indicators := []string{"curl ", "wget ", "git clone ", "git fetch ", "git pull ", "ssh ", "scp ", "rsync ", "nc ", "netcat "}
+	active := false
+	for _, x := range indicators {
+		if strings.Contains(command, x) {
+			active = true
+			break
+		}
+	}
+	if !active {
+		return Allow, "", false
+	}
+	hosts := []string{}
+	for _, raw := range urlPattern.FindAllString(command, -1) {
+		u, err := url.Parse(strings.TrimRight(raw, ".,;:)"))
+		if err == nil && u.Hostname() != "" {
+			hosts = append(hosts, strings.ToLower(u.Hostname()))
+		}
+	}
+	if len(hosts) == 0 {
+		fields := strings.Fields(command)
+		for i, f := range fields {
+			if f == "curl" || f == "wget" || f == "ssh" || f == "scp" || f == "git" {
+				if i+1 < len(fields) {
+					candidate := strings.Trim(fields[i+1], "'\";")
+					if f == "git" && candidate == "clone" && i+2 < len(fields) {
+						candidate = strings.Trim(fields[i+2], "'\";")
+					}
+					if !strings.HasPrefix(candidate, "-") {
+						u, _ := url.Parse(candidate)
+						host := u.Hostname()
+						if host == "" && !strings.Contains(candidate, "/") {
+							host = candidate
+						}
+						if host != "" {
+							hosts = append(hosts, strings.ToLower(host))
+						}
+					}
+				}
+			}
+		}
+	}
+	for _, host := range hosts {
+		allowed := false
+		for _, pattern := range activePolicy.NetworkAllow {
+			pattern = strings.ToLower(pattern)
+			if host == pattern || strings.HasSuffix(host, "."+pattern) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
+			return Block, "network host " + host + " is not allowed by policy.toml", true
+		}
+	}
+	return Allow, "network hosts are allowed", true
 }
 func logDecision(c string, d Decision, r string) {
 	h, _ := os.UserHomeDir()
@@ -218,13 +282,13 @@ func editor() {
 
 const defaultPolicy = `[read]
 allow = ["./**"]
-deny = ["~/.ssh/**", "~/.aws/**", "*.env", "*.pem", "~/.config/**"]
+deny = ["~/.ssh/**", "~/.aws/**", "~/.azure/**", "~/.kube/**", "*.env", ".env*", "*.pem", "~/.config/**"]
 [write]
 allow = ["./**"]
 deny = ["~/**", "/**"]
 ask = ["../**"]
 [run]
-deny = ["rm -rf ~", "rm -rf /", "git reset --hard", "git clean -fd", "git restore .", "terraform destroy", "DROP DATABASE", "curl * | sh", "* --dangerously-skip-permissions", "* --yolo"]
+deny = ["rm -rf ~", "rm -rf /", "git reset --hard", "git clean -fd", "git restore .", "terraform destroy", "DROP DATABASE", "curl * | sh", "* --dangerously-skip-permissions", "* --yolo", "claude --dangerously-skip-permissions", "codex --yolo", "opencode --yolo"]
 ask = ["git push --force", "npm install *", "pip install *"]
 [network]
 allow = ["github.com", "registry.npmjs.org"]
