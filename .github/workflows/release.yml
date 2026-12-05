@@ -1,0 +1,24 @@
+name: Cross compile
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - goos: darwin
+            goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: linux
+            goarch: amd64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - run: GOOS=${{ matrix.goos }} GOARCH=${{ matrix.goarch }} go build -o seatbelt-${{ matrix.goos }}-${{ matrix.goarch }} .
