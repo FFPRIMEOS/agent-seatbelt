@@ -56,6 +56,7 @@ func sandboxRun(args []string, oauth bool) error {
 		"(deny default)",
 		"(allow process*)",
 		"(allow sysctl-read)",
+		"(allow mach-lookup (global-name \"com.apple.system.opendirectoryd.libinfo\") (global-name \"com.apple.system.notification_center\"))",
 		"(allow file-read* (subpath \"/\"))",
 		"(deny file-read* (subpath " + q(usersRoot) + "))",
 		"(deny file-read* (subpath \"/System/Volumes/Data/Users\"))",
