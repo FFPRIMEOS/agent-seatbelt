@@ -27,22 +27,39 @@ func sandboxRun(args []string, oauth bool) error {
 	if err != nil {
 		return err
 	}
-	sessionHome, err := os.MkdirTemp("", "seatbelt-home-")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	sessionHome, err := os.MkdirTemp("/tmp", "seatbelt-home-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(sessionHome)
 	if oauth {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return err
-		}
 		if err = copyOAuthConfig(home, sessionHome); err != nil {
 			return fmt.Errorf("prepare temporary OAuth configuration: %w", err)
 		}
 	}
 	q := func(s string) string { return strconv.Quote(s) }
-	rules := []string{"(version 1)", "(deny default)", "(allow process*)", "(allow sysctl-read)", "(allow file-read* (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/System\") (subpath \"/Library\") (subpath \"/etc\") (subpath \"/dev\"))", "(allow file-read* (subpath " + q(cwd) + "))", "(allow file-write* (subpath " + q(cwd) + "))", "(allow file-read* (subpath \"/tmp\"))", "(allow file-write* (subpath \"/tmp\"))", "(allow file-write-data (literal \"/dev/null\"))", "(allow network-outbound (remote tcp " + q("localhost:"+strings.Split(broker.address, ":")[1]) + "))"}
+	usersRoot := filepath.Dir(home)
+	rules := []string{
+		"(version 1)",
+		"(deny default)",
+		"(allow process*)",
+		"(allow sysctl-read)",
+		"(allow file-read* (subpath \"/\"))",
+		"(deny file-read* (subpath " + q(usersRoot) + "))",
+		"(deny file-write* (subpath " + q(usersRoot) + "))",
+		"(deny file-read* file-write* (subpath \"/Volumes\") (subpath \"/private/var/folders\"))",
+		"(deny file-read* (subpath \"/root/.ssh\") (subpath \"/root/.aws\") (subpath \"/root/.azure\") (subpath \"/root/.kube\") (subpath \"/root/.config\") (subpath \"/var/lib/cloud\") (subpath \"/etc/kubernetes\") (subpath \"/etc/ssl/private\") (subpath \"/var/db/dslocal\") (subpath \"/private/var/db/dslocal\") (subpath \"/etc/ssh\") (subpath \"/private/etc/ssh\") (subpath \"/etc/security\") (subpath \"/private/etc/security\"))",
+		"(allow file-read* (subpath " + q(cwd) + "))",
+		"(allow file-write* (subpath " + q(cwd) + "))",
+		"(allow file-read* (subpath \"/tmp\") (subpath \"/private/tmp\"))",
+		"(allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\"))",
+		"(allow file-write-data (literal \"/dev/null\"))",
+		"(allow network-outbound (remote tcp " + q("localhost:"+strings.Split(broker.address, ":")[1]) + "))",
+	}
 	if gitDir := filepath.Join(cwd, ".git"); func() bool { info, e := os.Stat(gitDir); return e == nil && info.IsDir() }() {
 		rules = append(rules, "(deny file-write* (subpath "+q(gitDir)+"))")
 	}
@@ -58,7 +75,9 @@ func sandboxRun(args []string, oauth bool) error {
 	}
 
 	for _, dir := range sandboxExecutableDirs(args[0]) {
-		rules = append(rules, "(allow file-read* (subpath "+q(dir)+"))")
+		if safeSandboxExecutableDir(home, dir) {
+			rules = append(rules, "(allow file-read* (subpath "+q(dir)+"))")
+		}
 	}
 
 	profile := strings.Join(rules, "\n")
@@ -83,6 +102,15 @@ func sandboxRun(args []string, oauth bool) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
+}
+
+func safeSandboxExecutableDir(home, dir string) bool {
+	rel, err := filepath.Rel(home, dir)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return true
+	}
+	first, _, _ := strings.Cut(filepath.ToSlash(rel), "/")
+	return !sensitiveDirectory(first) && first != ".config"
 }
 func sandboxRunOffline(args []string) error {
 	return fmt.Errorf("offline profile not implemented on macOS")
