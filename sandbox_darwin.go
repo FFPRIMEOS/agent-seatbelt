@@ -36,6 +36,10 @@ func sandboxRun(args []string, oauth bool) error {
 		return err
 	}
 	defer os.RemoveAll(sessionHome)
+	sessionHomeReal, err := filepath.EvalSymlinks(sessionHome)
+	if err != nil {
+		return err
+	}
 	if oauth {
 		if err = copyOAuthConfig(home, sessionHome); err != nil {
 			return fmt.Errorf("prepare temporary OAuth configuration: %w", err)
@@ -43,6 +47,7 @@ func sandboxRun(args []string, oauth bool) error {
 	}
 	q := func(s string) string { return strconv.Quote(s) }
 	usersRoot := filepath.Dir(home)
+	cwdReal, _ := filepath.EvalSymlinks(cwd)
 	rules := []string{
 		"(version 1)",
 		"(deny default)",
@@ -50,22 +55,33 @@ func sandboxRun(args []string, oauth bool) error {
 		"(allow sysctl-read)",
 		"(allow file-read* (subpath \"/\"))",
 		"(deny file-read* (subpath " + q(usersRoot) + "))",
+		"(deny file-read* (subpath \"/System/Volumes/Data/Users\"))",
 		"(deny file-write* (subpath " + q(usersRoot) + "))",
-		"(deny file-read* file-write* (subpath \"/Volumes\") (subpath \"/private/var/folders\"))",
+		"(deny file-write* (subpath \"/System/Volumes/Data/Users\"))",
+		"(deny file-read* file-write* (subpath \"/Volumes\") (subpath \"/private/var/folders\") (subpath \"/tmp\") (subpath \"/private/tmp\"))",
 		"(deny file-read* (subpath \"/root/.ssh\") (subpath \"/root/.aws\") (subpath \"/root/.azure\") (subpath \"/root/.kube\") (subpath \"/root/.config\") (subpath \"/var/lib/cloud\") (subpath \"/etc/kubernetes\") (subpath \"/etc/ssl/private\") (subpath \"/var/db/dslocal\") (subpath \"/private/var/db/dslocal\") (subpath \"/etc/ssh\") (subpath \"/private/etc/ssh\") (subpath \"/etc/security\") (subpath \"/private/etc/security\"))",
 		"(allow file-read* (subpath " + q(cwd) + "))",
 		"(allow file-write* (subpath " + q(cwd) + "))",
-		"(allow file-read* (subpath \"/tmp\") (subpath \"/private/tmp\"))",
-		"(allow file-write* (subpath \"/tmp\") (subpath \"/private/tmp\"))",
+		"(allow file-read* (subpath " + q(sessionHome) + ") (subpath " + q(sessionHomeReal) + "))",
+		"(allow file-write* (subpath " + q(sessionHome) + ") (subpath " + q(sessionHomeReal) + "))",
 		"(allow file-write-data (literal \"/dev/null\"))",
 		"(allow network-outbound (remote tcp " + q("localhost:"+strings.Split(broker.address, ":")[1]) + "))",
 	}
-	if gitDir := filepath.Join(cwd, ".git"); func() bool { info, e := os.Stat(gitDir); return e == nil && info.IsDir() }() {
-		rules = append(rules, "(deny file-write* (subpath "+q(gitDir)+"))")
+	if cwdReal != "" && cwdReal != cwd {
+		rules = append(rules, "(allow file-read* (subpath "+q(cwdReal)+"))", "(allow file-write* (subpath "+q(cwdReal)+"))")
 	}
 	secretFiles, secretDirs, err := deniedProjectPaths(cwd, activePolicy.ReadDeny)
 	if err != nil {
 		return err
+	}
+	for _, dir := range sandboxExecutableDirs(args[0]) {
+		if !safeSandboxExecutableDir(home, dir) || inAnyPath(dir, secretDirs) || inAnyPath(dir, secretFiles) {
+			continue
+		}
+		rules = append(rules, "(allow file-read* (subpath "+q(dir)+"))")
+	}
+	if gitDir := filepath.Join(cwd, ".git"); func() bool { info, e := os.Stat(gitDir); return e == nil && info.IsDir() }() {
+		rules = append(rules, "(deny file-write* (subpath "+q(gitDir)+"))")
 	}
 	for _, dir := range secretDirs {
 		rules = append(rules, "(deny file-read* (subpath "+q(dir)+"))", "(deny file-write* (subpath "+q(dir)+"))")
@@ -73,13 +89,6 @@ func sandboxRun(args []string, oauth bool) error {
 	for _, file := range secretFiles {
 		rules = append(rules, "(deny file-read* (literal "+q(file)+"))", "(deny file-write* (literal "+q(file)+"))")
 	}
-
-	for _, dir := range sandboxExecutableDirs(args[0]) {
-		if safeSandboxExecutableDir(home, dir) {
-			rules = append(rules, "(allow file-read* (subpath "+q(dir)+"))")
-		}
-	}
-
 	profile := strings.Join(rules, "\n")
 	exe, err := os.Executable()
 	if err != nil {
@@ -102,6 +111,16 @@ func sandboxRun(args []string, oauth bool) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
+}
+
+func inAnyPath(path string, roots []string) bool {
+	for _, root := range roots {
+		rel, err := filepath.Rel(root, path)
+		if err == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel))) {
+			return true
+		}
+	}
+	return false
 }
 
 func safeSandboxExecutableDir(home, dir string) bool {
