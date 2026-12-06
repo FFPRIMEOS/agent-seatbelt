@@ -45,6 +45,9 @@ func sandboxRun(args []string, oauth bool) error {
 			return fmt.Errorf("prepare temporary OAuth configuration: %w", err)
 		}
 	}
+	if err = writePolicy(filepath.Join(sessionHome, ".config", "seatbelt", "policy.toml"), activePolicy); err != nil {
+		return fmt.Errorf("prepare temporary Seatbelt policy: %w", err)
+	}
 	q := func(s string) string { return strconv.Quote(s) }
 	usersRoot := filepath.Dir(home)
 	cwdReal, _ := filepath.EvalSymlinks(cwd)
