@@ -48,6 +48,10 @@ func sandboxRun(args []string, oauth bool) error {
 	if err = writePolicy(filepath.Join(sessionHome, ".config", "seatbelt", "policy.toml"), activePolicy); err != nil {
 		return fmt.Errorf("prepare temporary Seatbelt policy: %w", err)
 	}
+	token, err := newSandboxInternalToken()
+	if err != nil {
+		return err
+	}
 	q := func(s string) string { return strconv.Quote(s) }
 	usersRoot := filepath.Dir(home)
 	cwdReal, _ := filepath.EvalSymlinks(cwd)
@@ -98,9 +102,10 @@ func sandboxRun(args []string, oauth bool) error {
 	if err != nil {
 		return err
 	}
-	probe := exec.Command("/usr/bin/sandbox-exec", "-p", profile, exe, "__sandbox-probe", broker.address)
+	probe := exec.Command("/usr/bin/sandbox-exec", "-p", profile, exe, "__sandbox-probe", broker.address, token)
 	probe.Env = setEnvironment(sandboxEnvironment(), "HOME", sessionHome)
 	probe.Env = setEnvironment(probe.Env, "TMPDIR", sessionHome)
+	probe.Env = setEnvironment(probe.Env, sandboxInternalTokenEnv, token)
 	probe.Stdout = os.Stdout
 	probe.Stderr = os.Stderr
 	if err = probe.Run(); err != nil {

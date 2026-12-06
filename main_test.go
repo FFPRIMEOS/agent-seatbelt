@@ -351,6 +351,24 @@ func TestSandboxEnvironmentDropsCredentialVariables(t *testing.T) {
 	}
 }
 
+func TestSandboxInternalToken(t *testing.T) {
+	t.Setenv(sandboxInternalTokenEnv, "")
+	if verifySandboxInternalToken("anything") {
+		t.Fatal("accepted token without internal environment secret")
+	}
+	token, err := newSandboxInternalToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(sandboxInternalTokenEnv, token)
+	if !verifySandboxInternalToken(token) {
+		t.Fatal("rejected generated internal token")
+	}
+	if verifySandboxInternalToken(token[:len(token)-2] + "00") {
+		t.Fatal("accepted incorrect internal token")
+	}
+}
+
 func TestProxyRejectsPrivateAddresses(t *testing.T) {
 	for _, host := range []string{"127.0.0.1", "10.0.0.2", "169.254.169.254", "::1"} {
 		if err := validatePublicHost(host); err == nil {

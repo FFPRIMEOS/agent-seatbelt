@@ -70,6 +70,10 @@ func sandboxRun(args []string, oauth bool) error {
 	if err != nil {
 		return err
 	}
+	token, err := newSandboxInternalToken()
+	if err != nil {
+		return err
+	}
 	resolved, err := exec.LookPath(args[0])
 	if err != nil {
 		return err
@@ -114,13 +118,13 @@ func sandboxRun(args []string, oauth bool) error {
 	for _, file := range secretFiles {
 		wrapped = append(wrapped, "--ro-bind", "/dev/null", file)
 	}
-	wrapped = append(wrapped, "--chdir", cwd, "--", exe, "__sandbox-proxy-child", socketInSandbox, "--")
+	wrapped = append(wrapped, "--chdir", cwd, "--", exe, "__sandbox-proxy-child", socketInSandbox, token, "--")
 	wrapped = append(wrapped, args...)
 	cmd := exec.Command("bwrap", wrapped...)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
-	cmd.Env = sandboxOnlineEnvironment()
+	cmd.Env = setEnvironment(sandboxOnlineEnvironment(), sandboxInternalTokenEnv, token)
 	return cmd.Run()
 }
 

@@ -2,6 +2,9 @@ package main
 
 import (
 	"bufio"
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
 	"fmt"
 	"io"
 	"os"
@@ -11,6 +14,20 @@ import (
 )
 
 const sandboxOAuthCopyLimit = 64 << 20
+const sandboxInternalTokenEnv = "SEATBELT_INTERNAL_TOKEN"
+
+func newSandboxInternalToken() (string, error) {
+	var token [32]byte
+	if _, err := rand.Read(token[:]); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(token[:]), nil
+}
+
+func verifySandboxInternalToken(candidate string) bool {
+	expected := os.Getenv(sandboxInternalTokenEnv)
+	return len(expected) == 64 && len(candidate) == len(expected) && subtle.ConstantTimeCompare([]byte(expected), []byte(candidate)) == 1
+}
 
 func copyOAuthConfig(home, destination string) error {
 	paths := []string{".claude", ".codex", filepath.Join(".config", "opencode"), filepath.Join(".local", "share", "opencode")}

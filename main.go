@@ -257,11 +257,19 @@ func logDecision(c string, d Decision, r string) {
 	}
 }
 func main() {
-	if p, e := readPolicy(filepath.Join(config(), "policy.toml")); e == nil {
-		activePolicy = p
-	} else if !os.IsNotExist(e) {
-		fmt.Fprintln(os.Stderr, "Invalid policy:", e)
-		os.Exit(1)
+	internal := len(os.Args) > 1 && (os.Args[1] == "__sandbox-probe" || os.Args[1] == "__sandbox-proxy-child")
+	if internal {
+		if len(os.Args) < 4 || !verifySandboxInternalToken(os.Args[3]) {
+			fmt.Fprintln(os.Stderr, "invalid internal sandbox invocation")
+			os.Exit(126)
+		}
+	} else {
+		if p, e := readPolicy(filepath.Join(config(), "policy.toml")); e == nil {
+			activePolicy = p
+		} else if !os.IsNotExist(e) {
+			fmt.Fprintln(os.Stderr, "Invalid policy:", e)
+			os.Exit(1)
+		}
 	}
 	if len(os.Args) < 2 {
 		usage()
@@ -331,7 +339,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "__sandbox-probe":
-		if len(os.Args) < 3 {
+		if len(os.Args) < 4 {
 			fmt.Fprintln(os.Stderr, "missing proxy endpoint")
 			os.Exit(2)
 		}
@@ -340,7 +348,7 @@ func main() {
 			os.Exit(1)
 		}
 	case "__sandbox-proxy-child":
-		args := os.Args[3:]
+		args := os.Args[4:]
 		if len(args) > 0 && args[0] == "--" {
 			args = args[1:]
 		}
