@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">Agent Seatbelt</title>
+  <desc id="desc">A blue shield with a mint seatbelt checkmark.</desc>
+  <defs>
+    <linearGradient id="shield" x1="18" y1="12" x2="108" y2="116" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#4F8CFF"/>
+      <stop offset="1" stop-color="#6557D9"/>
+    </linearGradient>
+    <linearGradient id="strap" x1="36" y1="32" x2="92" y2="94" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#B6F4D0"/>
+      <stop offset="1" stop-color="#56D6B1"/>
+    </linearGradient>
+  </defs>
+  <path d="M64 7 111 25v33c0 30-19 50-47 63C36 108 17 88 17 58V25L64 7Z" fill="url(#shield)"/>
+  <path d="M64 17 101 31v27c0 24-14 41-37 52C41 99 27 82 27 58V31l37-14Z" fill="#10182B" fill-opacity=".34"/>
+  <path d="m43 42 42 42M85 42 43 84" stroke="url(#strap)" stroke-width="13" stroke-linecap="round"/>
+  <rect x="53" y="54" width="22" height="22" rx="5" transform="rotate(45 64 65)" fill="#F3FBFF" stroke="#56D6B1" stroke-width="5"/>
+  <path d="m58 65 4 4 8-9" fill="none" stroke="#273B59" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

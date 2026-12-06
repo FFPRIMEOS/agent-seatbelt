@@ -25,35 +25,35 @@ type networkBroker struct {
 	once     sync.Once
 }
 
-func startNetworkBroker() (networkBroker, error) {
+func startNetworkBroker() (*networkBroker, error) {
 	dir, err := os.MkdirTemp("", "seatbelt-broker-")
 	if err != nil {
-		return networkBroker{}, err
+		return nil, err
 	}
 	if err = os.Chmod(dir, 0700); err != nil {
 		_ = os.RemoveAll(dir)
-		return networkBroker{}, err
+		return nil, err
 	}
 	path := filepath.Join(dir, "proxy.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
 		_ = os.RemoveAll(dir)
-		return networkBroker{}, err
+		return nil, err
 	}
 	_ = os.Chmod(path, 0600)
 	broker := networkBroker{path: path, listener: listener, closed: make(chan struct{})}
 	go broker.serve()
-	return broker, nil
+	return &broker, nil
 }
 
-func startTCPNetworkBroker() (networkBroker, error) {
+func startTCPNetworkBroker() (*networkBroker, error) {
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return networkBroker{}, err
+		return nil, err
 	}
 	broker := networkBroker{address: listener.Addr().String(), listener: listener, closed: make(chan struct{})}
 	go broker.serve()
-	return broker, nil
+	return &broker, nil
 }
 
 func (b *networkBroker) close() {
