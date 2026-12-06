@@ -69,6 +69,8 @@ func sandboxRun(args []string, oauth bool) error {
 	probe := exec.Command("/usr/bin/sandbox-exec", "-p", profile, exe, "__sandbox-probe", broker.address)
 	probe.Env = setEnvironment(sandboxEnvironment(), "HOME", sessionHome)
 	probe.Env = setEnvironment(probe.Env, "TMPDIR", sessionHome)
+	probe.Stdout = os.Stdout
+	probe.Stderr = os.Stderr
 	if err = probe.Run(); err != nil {
 		return fmt.Errorf("macOS network sandbox self-test failed: %w", err)
 	}
