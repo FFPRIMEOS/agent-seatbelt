@@ -17,8 +17,11 @@ jobs:
           cache: false
       - run: go test ./...
       - run: go build -o seatbelt .
+      - run: /usr/bin/sandbox-exec -p '(version 1)(deny default)(allow process*)(allow sysctl-read)(allow file-read* (subpath "/usr") (subpath "/bin") (subpath "/System") (subpath "/Library") (subpath "/etc") (subpath "/dev"))' /usr/bin/true
       - run: ./seatbelt run -- /usr/bin/true
       - run: ./seatbelt run -- /usr/bin/python3 -c 'import socket,sys; s=socket.socket(); sys.exit(1 if s.connect_ex(("1.1.1.1",443))==0 else 0)'
+      - if: failure()
+        run: /usr/bin/log show --last 5m --style compact --predicate 'eventMessage CONTAINS[c] "deny" OR process == "sandbox-exec"' | tail -100
   build:
     runs-on: ubuntu-latest
     strategy:
