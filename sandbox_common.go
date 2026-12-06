@@ -3,11 +3,81 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 )
+
+const sandboxOAuthCopyLimit = 64 << 20
+
+func copyOAuthConfig(home, destination string) error {
+	paths := []string{".claude", ".codex", filepath.Join(".config", "opencode"), filepath.Join(".local", "share", "opencode")}
+	total := int64(0)
+	for _, rel := range paths {
+		source := filepath.Join(home, rel)
+		if _, err := os.Stat(source); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if err := filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
+			if walkErr != nil {
+				return walkErr
+			}
+			if entry.Type()&os.ModeSymlink != 0 {
+				if entry.IsDir() {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			relPath, err := filepath.Rel(home, path)
+			if err != nil {
+				return err
+			}
+			target := filepath.Join(destination, relPath)
+			if entry.IsDir() {
+				return os.MkdirAll(target, 0700)
+			}
+			info, err := entry.Info()
+			if err != nil {
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return nil
+			}
+			total += info.Size()
+			if total > sandboxOAuthCopyLimit {
+				return fmt.Errorf("OAuth configuration exceeds %d MiB", sandboxOAuthCopyLimit>>20)
+			}
+			if err := os.MkdirAll(filepath.Dir(target), 0700); err != nil {
+				return err
+			}
+			in, err := os.Open(path)
+			if err != nil {
+				return err
+			}
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+			if err != nil {
+				_ = in.Close()
+				return err
+			}
+			_, copyErr := io.Copy(out, in)
+			closeIn, closeOut := in.Close(), out.Close()
+			if copyErr != nil {
+				return copyErr
+			}
+			if closeIn != nil {
+				return closeIn
+			}
+			return closeOut
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
 func authorizeRun(args []string) error {
 	command := strings.Join(args, " ")

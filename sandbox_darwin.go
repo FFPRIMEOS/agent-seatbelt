@@ -11,7 +11,7 @@ import (
 	"strings"
 )
 
-func sandboxRun(args []string) error {
+func sandboxRun(args []string, oauth bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: seatbelt run -- <command> [args...]")
 	}
@@ -32,6 +32,15 @@ func sandboxRun(args []string) error {
 		return err
 	}
 	defer os.RemoveAll(sessionHome)
+	if oauth {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return err
+		}
+		if err = copyOAuthConfig(home, sessionHome); err != nil {
+			return fmt.Errorf("prepare temporary OAuth configuration: %w", err)
+		}
+	}
 	q := func(s string) string { return strconv.Quote(s) }
 	rules := []string{"(version 1)", "(deny default)", "(allow process*)", "(allow sysctl-read)", "(allow file-read* (subpath \"/usr\") (subpath \"/bin\") (subpath \"/sbin\") (subpath \"/System\") (subpath \"/Library\") (subpath \"/etc\") (subpath \"/dev\"))", "(allow file-read* (subpath " + q(cwd) + "))", "(allow file-write* (subpath " + q(cwd) + "))", "(allow file-read* (subpath \"/tmp\"))", "(allow file-write* (subpath \"/tmp\"))", "(allow file-write-data (literal \"/dev/null\"))", "(allow network-outbound (remote tcp " + q("localhost:"+strings.Split(broker.address, ":")[1]) + "))"}
 	if gitDir := filepath.Join(cwd, ".git"); func() bool { info, e := os.Stat(gitDir); return e == nil && info.IsDir() }() {

@@ -46,7 +46,7 @@ type landlockPathBeneathAttr struct {
 	Padding       uint32
 }
 
-func sandboxRun(args []string) error {
+func sandboxRun(args []string, oauth bool) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: seatbelt run -- <command> [args...]")
 	}
@@ -75,8 +75,25 @@ func sandboxRun(args []string) error {
 		return err
 	}
 	args = append([]string{resolved}, args[1:]...)
+	sessionHome := ""
+	if oauth {
+		sessionHome, err = os.MkdirTemp("", "seatbelt-home-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(sessionHome)
+		if err = copyOAuthConfig(home, sessionHome); err != nil {
+			return fmt.Errorf("prepare temporary OAuth configuration: %w", err)
+		}
+	}
 	socketInSandbox := "/tmp/seatbelt-proxy/proxy.sock"
-	wrapped := []string{"--die-with-parent", "--new-session", "--unshare-net", "--unshare-pid", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run", "--tmpfs", home, "--tmpfs", "/tmp", "--dir", "/tmp/seatbelt-proxy", "--bind", broker.path, socketInSandbox}
+	wrapped := []string{"--die-with-parent", "--new-session", "--unshare-net", "--unshare-pid", "--ro-bind", "/", "/", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/run"}
+	if oauth {
+		wrapped = append(wrapped, "--bind", sessionHome, home)
+	} else {
+		wrapped = append(wrapped, "--tmpfs", home)
+	}
+	wrapped = append(wrapped, "--tmpfs", "/tmp", "--dir", "/tmp/seatbelt-proxy", "--bind", broker.path, socketInSandbox)
 	mounted := map[string]bool{}
 	for _, dir := range sandboxExecutableDirs(args[0]) {
 		if rel, e := filepath.Rel(home, dir); e == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {

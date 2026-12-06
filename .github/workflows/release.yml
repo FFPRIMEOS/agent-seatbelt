@@ -7,6 +7,17 @@ on:
 permissions:
   contents: read
 jobs:
+  macos-sandbox-smoke:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - run: go test ./...
+      - run: go build -o seatbelt .
+      - run: ./seatbelt run -- /usr/bin/true
+      - run: ./seatbelt run -- /usr/bin/python3 -c 'import socket,sys; s=socket.socket(); sys.exit(1 if s.connect_ex(("1.1.1.1",443))==0 else 0)'
   build:
     runs-on: ubuntu-latest
     strategy:
@@ -34,7 +45,7 @@ jobs:
           if-no-files-found: error
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: [build, macos-sandbox-smoke]
     runs-on: ubuntu-latest
     permissions:
       contents: write

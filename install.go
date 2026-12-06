@@ -83,7 +83,103 @@ func installHooks() error {
 	if err = os.WriteFile(codexRules, []byte(content), 0600); err != nil {
 		return err
 	}
-	return nil
+	return installOpenCodeRules(home)
+}
+
+type openCodePermission struct {
+	Action   string `json:"action"`
+	Resource string `json:"resource"`
+	Effect   string `json:"effect"`
+}
+
+func installOpenCodeRules(home string) error {
+	path := filepath.Join(home, ".config", "opencode", "opencode.json")
+	config := map[string]any{}
+	if data, err := os.ReadFile(path); err == nil {
+		if err = json.Unmarshal(data, &config); err != nil {
+			return fmt.Errorf("read OpenCode config: %w", err)
+		}
+	} else if !os.IsNotExist(err) {
+		return err
+	}
+	permissions := []openCodePermission{}
+	if raw, ok := config["permissions"].([]any); ok {
+		for _, item := range raw {
+			data, _ := json.Marshal(item)
+			var rule openCodePermission
+			if json.Unmarshal(data, &rule) == nil && rule.Action != "" && rule.Resource != "" && rule.Effect != "" {
+				permissions = append(permissions, rule)
+			}
+		}
+	}
+	managed := openCodePermissionRules(activePolicy)
+	managedSet := make(map[openCodePermission]bool, len(managed))
+	for _, rule := range managed {
+		managedSet[rule] = true
+	}
+	filtered := permissions[:0]
+	for _, rule := range permissions {
+		if !managedSet[rule] {
+			filtered = append(filtered, rule)
+		}
+	}
+	permissions = filtered
+	permissions = append(permissions, managed...)
+	if _, exists := config["$schema"]; !exists {
+		config["$schema"] = "https://opencode.ai/config.json"
+	}
+	config["permissions"] = permissions
+	return writeJSON(path, config)
+}
+
+func openCodePermissionRules(p Policy) []openCodePermission {
+	var out []openCodePermission
+	add := func(action, resource, effect string) {
+		out = append(out, openCodePermission{Action: action, Resource: resource, Effect: effect})
+	}
+	add("external_directory", "*", "ask")
+	if len(p.ReadAllow) > 0 {
+		add("read", "*", "allow")
+	}
+	if len(p.WriteAllow) > 0 {
+		add("edit", "*", "allow")
+	}
+	add("shell", "*", "ask")
+	for _, raw := range p.RunDeny {
+		add("shell", opencodeCommandPattern(raw), "deny")
+	}
+	for _, raw := range p.RunAsk {
+		add("shell", opencodeCommandPattern(raw), "ask")
+	}
+	for _, raw := range p.ReadDeny {
+		add("read", opencodePathPattern(raw), "deny")
+	}
+	for _, raw := range p.WriteDeny {
+		add("edit", opencodePathPattern(raw), "deny")
+	}
+	for _, raw := range p.WriteAsk {
+		add("edit", opencodePathPattern(raw), "ask")
+	}
+	return out
+}
+
+func opencodeCommandPattern(pattern string) string {
+	pattern = strings.TrimSpace(pattern)
+	if !strings.HasSuffix(pattern, "*") {
+		pattern += "*"
+	}
+	return pattern
+}
+
+func opencodePathPattern(pattern string) string {
+	pattern = filepath.ToSlash(strings.TrimSpace(pattern))
+	if strings.HasPrefix(pattern, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			pattern = filepath.ToSlash(filepath.Join(home, filepath.FromSlash(strings.TrimPrefix(pattern, "~/"))))
+		}
+	}
+	pattern = strings.ReplaceAll(pattern, "**/", "*/")
+	return pattern
 }
 func codexRuleText(p Policy) string {
 	var out strings.Builder
